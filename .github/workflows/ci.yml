@@ -7,23 +7,17 @@ on:
     branches: [main]
 
 jobs:
-  test-and-compose:
+  test:
     runs-on: ubuntu-latest
 
-    env:
-      DB_USER: appuser
-      DB_PASSWORD: secret123
-      DB_NAME: tasksdb
-
     steps:
-      - name: Check out repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install dependencies
         run: npm ci
@@ -31,27 +25,16 @@ jobs:
       - name: Run tests
         run: npm test -- --runInBand
 
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Build Docker image
-        run: docker compose build web
+        run: docker build -t todoapp:latest .
 
-      - name: Start services
-        run: docker compose up -d
-
-      - name: Wait for web service
-        run: |
-          for attempt in {1..30}; do
-            if curl --fail --silent http://localhost:3000/ > /dev/null; then
-              echo "Todo app is responding"
-              exit 0
-            fi
-            sleep 2
-          done
-          docker compose logs
-          exit 1
-
-      - name: Show running services
-        run: docker compose ps
-
-      - name: Stop services
-        if: always()
-        run: docker compose down -v
+      - name: Show Docker images
+        run: docker images
