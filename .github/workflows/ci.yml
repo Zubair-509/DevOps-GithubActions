@@ -1,44 +1,57 @@
-# WHEN
-on: 
- push:
+name: Todo app CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
     branches: [main]
 
-# WHAT
 jobs:
-    test:
-        runs-on: ubuntu-latest
+  test-and-compose:
+    runs-on: ubuntu-latest
 
-        steps:
-          - name: Checkout code
-            uses: actions/checkout@v7
-          
-          - name: Setup nodejs
-            uses: actions/setup-node@v7
-            with:
-                node-version: '22'
+    env:
+      DB_USER: appuser
+      DB_PASSWORD: secret123
+      DB_NAME: tasksdb
 
-          - name: Install dependencies
-            run: npm ci
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-          - name: Run tests
-            run: npm test
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
 
-    build:
-        needs: test
-        runs-on: ubuntu-latest
- 
-# HOW
-        steps:
-          - name: Checkout code
-            uses: actions/checkout@v7
-          - name: Login to docker hub
-            uses: docker/login-action@v3
-            with:  
-                username: ${{ secrets.DOCKER_USERNAME }}  
-                password: ${{ secrets.DOCKER_PASSWORD }}
-          - name: Build and push image
-            uses: docker/build-push-action@v5
-            with:
-                context: .
-                push: true
-                tags: ${{ secrets.DOCKER_USERNAME }}/todoapp:latest
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test -- --runInBand
+
+      - name: Build Docker image
+        run: docker compose build web
+
+      - name: Start services
+        run: docker compose up -d
+
+      - name: Wait for web service
+        run: |
+          for attempt in {1..30}; do
+            if curl --fail --silent http://localhost:3000/ > /dev/null; then
+              echo "Todo app is responding"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+
+      - name: Show running services
+        run: docker compose ps
+
+      - name: Stop services
+        if: always()
+        run: docker compose down -v
